@@ -4,7 +4,7 @@ PKG_CONFIG ?= pkg-config
 CFLAGS = -Wall -Wextra -O2 $(shell $(PKG_CONFIG) --cflags gtk4 libserialport)
 LDFLAGS = $(shell $(PKG_CONFIG) --libs gtk4 libserialport) -lm
 
-SRCS = acom2000.c lib.c
+SRCS = main.c lib.c
 OBJS = $(SRCS:.c=.o)
 TARGET = acom2000
 

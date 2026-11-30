@@ -31,13 +31,19 @@ struct acom2000 {
   double temp_r;       // Temperature of the rear tube (C)
   double vswr;         // VSWR
   uint8_t rcu_status;  // RCU status indicators
-  uint8_t error;       // Amplifier error state
+  uint8_t error;       // V* warning state (0 - 4)
+  uint8_t fault_code;  // Exx* fault code (xx)
+  uint8_t fault_param; // Exx* fault parameter (yy)
   uint8_t rcu_active;  // RCU is actively measuring - can't do measure on the computer
   uint8_t band;        // Current band (1 - 9)
 };
 
-extern void set_operate(struct sp_port *), set_standby(struct sp_port *), process_data(struct sp_port *), start_measurement(struct sp_port *, uint8_t, uint8_t);
-extern void stop_measurement(struct sp_port *), setup_tty(struct sp_port *), request_band(struct sp_port *);
+extern int setup_tty(struct sp_port *port);
+extern int set_operate(struct sp_port *port);
+extern int set_standby(struct sp_port *port);
+extern int process_data(struct sp_port *port);
+extern int start_measurement(struct sp_port *port, uint8_t a, uint8_t b);
+extern int stop_measurement(struct sp_port *port);
+extern int request_band(struct sp_port *port);
 
 #endif
-

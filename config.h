@@ -1,4 +1,7 @@
-// Configuration filename (stored in OS user config directory). On Linux usualy ~/.config
+#ifndef CONFIG_H
+#define CONFIG_H
+
+// Configuration filename (stored in OS user config directory). On Linux usually ~/.config
 #define CONFIG "acom2000.conf"
 
 // No need to change these
@@ -16,3 +19,5 @@
 
 // SWR warning threshold
 #define SWR_WARN 2.0
+
+#endif
