@@ -18,6 +18,7 @@
 #include "config.h"
 
 GtkWidget *band, *fpower, *rpower, *swr, *temp, *status, *button_oper;
+GtkWidget *led_prot, *led_htr, *led_ip, *led_drive, *led_oper;
 struct sp_port *acom_port = NULL;
 extern struct acom2000 acom2000;
 char device_id[256]; // Persistent hardware identifier (or raw port path fallback)
@@ -34,6 +35,30 @@ const char *css =
   ".btn-yellow:disabled {"
   "   background: #d3d3d3;"
   "   color: #888888;"
+  "}"
+  ".led-off {"
+  "  background: #e0e0e0;"
+  "  color: #666666;"
+  "  padding: 2px 6px;"
+  "  border-radius: 3px;"
+  "}"
+  ".led-green {"
+  "  background: #4caf50;"
+  "  color: black;"
+  "  padding: 2px 6px;"
+  "  border-radius: 3px;"
+  "}"
+  ".led-yellow {"
+  "  background: yellow;"
+  "  color: black;"
+  "  padding: 2px 6px;"
+  "  border-radius: 3px;"
+  "}"
+  ".led-red {"
+  "  background: red;"
+  "  color: black;"
+  "  padding: 2px 6px;"
+  "  border-radius: 3px;"
   "}";
 
 /*
@@ -352,14 +377,18 @@ void config(GtkWidget *button, gpointer data) {
     g_free(allocated_labels[i]);
   g_free(allocated_labels);
   g_free(labels);
+
   hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   gtk_widget_set_halign(hbox, GTK_ALIGN_END);
   btn_cancel = gtk_button_new_with_label("Cancel");
   btn_ok = gtk_button_new_with_label("Save & Connect");
+
   g_signal_connect(btn_cancel, "clicked", G_CALLBACK(on_port_dialog_cancel), pdata);
   g_signal_connect(btn_ok, "clicked", G_CALLBACK(on_port_dialog_ok), pdata);
+
   gtk_box_append(GTK_BOX(hbox), btn_cancel);
   gtk_box_append(GTK_BOX(hbox), btn_ok);
+
   gtk_box_append(GTK_BOX(vbox), lbl);
   gtk_box_append(GTK_BOX(vbox), dropdown);
   gtk_box_append(GTK_BOX(vbox), hbox);
@@ -368,20 +397,22 @@ void config(GtkWidget *button, gpointer data) {
 }
 
 void operate(GtkWidget *button, gpointer data) {
-
   (void)button;
   (void)data;
+
   if (acom_port == NULL) return;
+
   // Do not turn to oper/stdby if there is indication of drive present (trips the amp)
   if (acom2000.led_fwd > 0) return;
+
   if (acom2000.opr_stby == 0) {
     if (set_operate(acom_port) < 0 ||
-	start_measurement(acom_port, 'i', 't') < 0) {
+        start_measurement(acom_port, 'i', 't') < 0) {
       close_serial_port();
     }
   } else {
     if (set_standby(acom_port) < 0 ||
-	stop_measurement(acom_port) < 0) {
+        stop_measurement(acom_port) < 0) {
       close_serial_port();
     }
   }
@@ -423,21 +454,72 @@ static void update_status_label(void) {
   }
 }
 
+static void set_led_style(GtkWidget *lbl, const char *active_class, gboolean active) {
+  gtk_widget_remove_css_class(lbl, "led-off");
+  gtk_widget_remove_css_class(lbl, "led-green");
+  gtk_widget_remove_css_class(lbl, "led-yellow");
+  gtk_widget_remove_css_class(lbl, "led-red");
+  gtk_widget_add_css_class(lbl, active ? active_class : "led-off");
+}
+
+static void update_rcu_leds(void) {
+  uint8_t st = acom2000.rcu_status;
+  uint8_t prot = (st >> 6) & 0x03;
+  uint8_t htr  = (st >> 4) & 0x03;
+  gboolean ip    = (st >> 2) & 0x01;
+  gboolean drive = (st >> 1) & 0x01;
+  gboolean oper  = st & 0x01;
+
+  // PROT: 0 = dark, 1 = blinks (warm-up/fault), 2 = flashes (protection trip)
+  if (prot == 2) {
+    gtk_label_set_text(GTK_LABEL(led_prot), "PROT!");
+    set_led_style(led_prot, "led-red", TRUE);
+  } else if (prot == 1) {
+    gtk_label_set_text(GTK_LABEL(led_prot), "PROT*");
+    set_led_style(led_prot, "led-yellow", TRUE);
+  } else {
+    gtk_label_set_text(GTK_LABEL(led_prot), "PROT");
+    set_led_style(led_prot, "led-red", FALSE);
+  }
+
+  // HTR: 0 = dark, 1 = blinks (heating up), 2 = flashes/ready
+  if (htr == 1) {
+    gtk_label_set_text(GTK_LABEL(led_htr), "HTR*");
+    set_led_style(led_htr, "led-yellow", TRUE);
+  } else if (htr >= 2) {
+    gtk_label_set_text(GTK_LABEL(led_htr), "HTR");
+    set_led_style(led_htr, "led-green", TRUE);
+  } else {
+    gtk_label_set_text(GTK_LABEL(led_htr), "HTR");
+    set_led_style(led_htr, "led-green", FALSE);
+  }
+
+  set_led_style(led_ip,    "led-red",    ip);
+  set_led_style(led_drive, "led-yellow", drive);
+  set_led_style(led_oper,  "led-green",  oper);
+}
+
 static gboolean update_power(void *asd) {
   (void)asd;
   char buf[128];
   double cswr, gamma;
+
   if (acom_port == NULL) return G_SOURCE_CONTINUE;
+
   if (process_data(acom_port) < 0) {
     // USB adapter unplugged or serial error
     close_serial_port();
+    acom2000.rcu_status = 0;
+    update_rcu_leds();
     gtk_label_set_text(GTK_LABEL(band), "----");
     gtk_label_set_text(GTK_LABEL(swr), "----");
     gtk_label_set_text(GTK_LABEL(status), "DISCONNECTED");
     gtk_widget_add_css_class(GTK_WIDGET(status), "btn-red");
     return G_SOURCE_CONTINUE;
   }
+
   if (acom2000.address > 0) gtk_widget_set_sensitive(button_oper, TRUE);
+
   switch (acom2000.band) {
   case 1: gtk_label_set_text(GTK_LABEL(band), "160 m"); break;
   case 2: gtk_label_set_text(GTK_LABEL(band), "80 m");  break;
@@ -450,16 +532,22 @@ static gboolean update_power(void *asd) {
   case 9: gtk_label_set_text(GTK_LABEL(band), "10 m");  break;
   default: gtk_label_set_text(GTK_LABEL(band), "----"); break;
   }
+
   update_status_label();
+  update_rcu_leds();
+
   if (acom2000.rcu_active) {
     gtk_label_set_text(GTK_LABEL(fpower), "-----");
     gtk_label_set_text(GTK_LABEL(rpower), "-----");
     return G_SOURCE_CONTINUE;
   }
+
   snprintf(buf, sizeof(buf), "%.0lf W", acom2000.fwd_power);
   gtk_label_set_text(GTK_LABEL(fpower), buf);
+
   snprintf(buf, sizeof(buf), "%.0lf W", acom2000.refl_power);
   gtk_label_set_text(GTK_LABEL(rpower), buf);
+
   if (acom2000.refl_power > 0.0 && acom2000.fwd_power > 0.0) {
     gamma = sqrt(acom2000.refl_power / acom2000.fwd_power);
     if (gamma >= 1.0) {
@@ -469,6 +557,7 @@ static gboolean update_power(void *asd) {
       cswr = (1.0 + gamma) / (1.0 - gamma);
       if (cswr < 1.0) snprintf(buf, sizeof(buf), "----");
       else snprintf(buf, sizeof(buf), "%.1lf", cswr);
+
       if (cswr > SWR_WARN) gtk_widget_add_css_class(GTK_WIDGET(swr), "btn-red");
       else gtk_widget_remove_css_class(GTK_WIDGET(swr), "btn-red");
     }
@@ -477,6 +566,7 @@ static gboolean update_power(void *asd) {
     gtk_widget_remove_css_class(GTK_WIDGET(swr), "btn-red");
   }
   gtk_label_set_text(GTK_LABEL(swr), buf);
+
   if (acom2000.opr_stby == 1) {
     gtk_button_set_label(GTK_BUTTON(button_oper), "OPER");
     gtk_widget_remove_css_class(GTK_WIDGET(button_oper), "btn-yellow");
@@ -486,57 +576,89 @@ static gboolean update_power(void *asd) {
     gtk_widget_remove_css_class(GTK_WIDGET(button_oper), "btn-red");
     gtk_widget_add_css_class(button_oper, "btn-yellow");
   }
+
   snprintf(buf, sizeof(buf), "%.0lf C", acom2000.amp_temp);
   gtk_label_set_text(GTK_LABEL(temp), buf);
+
   return G_SOURCE_CONTINUE;
 }
 
 static void startup_app(GtkApplication *app, gpointer data) {
-
   (void)data;
-  GtkWidget *window, *vbox, *hbox, *grid;
+  GtkWidget *window, *vbox, *hbox, *led_box, *grid;
   GtkWidget *band_label, *fpower_label, *rpower_label, *swr_label, *temp_label, *status_label;
   GtkWidget *button_config, *button_connect;
   GtkCssProvider *prov;
+
   window = gtk_application_window_new(app);
   gtk_window_set_title(GTK_WINDOW(window), "ACOM 2000A");
-  gtk_window_set_default_size(GTK_WINDOW(window), 200, 140);
+  gtk_window_set_default_size(GTK_WINDOW(window), 240, 160);
 #ifdef ICON_DIR
   GdkDisplay *display = gtk_widget_get_display(window);
   GtkIconTheme *icon_theme = gtk_icon_theme_get_for_display(display);
   gtk_icon_theme_add_search_path(icon_theme, ICON_DIR);
 #endif
   gtk_window_set_default_icon_name("acom2000");
+
   band_label = gtk_label_new("Band");
   gtk_label_set_xalign(GTK_LABEL(band_label), 0.0);
   band = gtk_label_new("----");
   gtk_widget_set_margin_start(GTK_WIDGET(band), 50);
   gtk_label_set_xalign(GTK_LABEL(band), 0.0);
+
   fpower_label = gtk_label_new("Forward power");
   gtk_label_set_xalign(GTK_LABEL(fpower_label), 0.0);
   fpower = gtk_label_new("0.0 W");
   gtk_widget_set_margin_start(GTK_WIDGET(fpower), 50);
   gtk_label_set_xalign(GTK_LABEL(fpower), 0.0);
+
   rpower_label = gtk_label_new("Reflected power");
   gtk_label_set_xalign(GTK_LABEL(rpower_label), 0.0);
   rpower = gtk_label_new("0.0 W");
   gtk_widget_set_margin_start(GTK_WIDGET(rpower), 50);
   gtk_label_set_xalign(GTK_LABEL(rpower), 0.0);
+
   swr_label = gtk_label_new("SWR");
   gtk_label_set_xalign(GTK_LABEL(swr_label), 0.0);
   swr = gtk_label_new("---");
   gtk_widget_set_margin_start(GTK_WIDGET(swr), 50);
   gtk_label_set_xalign(GTK_LABEL(swr), 0.0);
+
   temp_label = gtk_label_new("Temperature");
   gtk_label_set_xalign(GTK_LABEL(temp_label), 0.0);
   temp = gtk_label_new("---");
   gtk_widget_set_margin_start(GTK_WIDGET(temp), 50);
   gtk_label_set_xalign(GTK_LABEL(temp), 0.0);
+
   status_label = gtk_label_new("Status");
   gtk_label_set_xalign(GTK_LABEL(status_label), 0.0);
   status = gtk_label_new("----");
   gtk_widget_set_margin_start(GTK_WIDGET(status), 50);
   gtk_label_set_xalign(GTK_LABEL(status), 0.0);
+
+  led_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  gtk_widget_set_margin_top(led_box, 4);
+  gtk_widget_set_margin_bottom(led_box, 4);
+  gtk_widget_set_halign(led_box, GTK_ALIGN_CENTER);
+
+  led_prot  = gtk_label_new("PROT");
+  led_htr   = gtk_label_new("HTR");
+  led_ip    = gtk_label_new("IP");
+  led_drive = gtk_label_new("DRIVE");
+  led_oper  = gtk_label_new("OPER");
+
+  gtk_widget_add_css_class(led_prot,  "led-off");
+  gtk_widget_add_css_class(led_htr,   "led-off");
+  gtk_widget_add_css_class(led_ip,    "led-off");
+  gtk_widget_add_css_class(led_drive, "led-off");
+  gtk_widget_add_css_class(led_oper,  "led-off");
+
+  gtk_box_append(GTK_BOX(led_box), led_prot);
+  gtk_box_append(GTK_BOX(led_box), led_htr);
+  gtk_box_append(GTK_BOX(led_box), led_ip);
+  gtk_box_append(GTK_BOX(led_box), led_drive);
+  gtk_box_append(GTK_BOX(led_box), led_oper);
+
   button_oper = gtk_button_new_with_label("STBY");
   gtk_widget_set_sensitive(button_oper, FALSE);
   gtk_widget_set_size_request(button_oper, 90, -1);
@@ -544,8 +666,10 @@ static void startup_app(GtkApplication *app, gpointer data) {
   gtk_widget_set_size_request(button_config, 90, -1);
   button_connect = gtk_button_new_with_label("Connect");
   gtk_widget_set_size_request(button_connect, 90, -1);
+
   vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+
   grid = gtk_grid_new();
   gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
   gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
@@ -553,6 +677,7 @@ static void startup_app(GtkApplication *app, gpointer data) {
   gtk_widget_set_margin_bottom(grid, 1);
   gtk_widget_set_margin_start(grid, 1);
   gtk_widget_set_margin_end(grid, 1);
+
   gtk_grid_attach(GTK_GRID(grid), band_label, 0, 0, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), band, 1, 0, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), fpower_label, 0, 1, 1, 1);
@@ -565,29 +690,34 @@ static void startup_app(GtkApplication *app, gpointer data) {
   gtk_grid_attach(GTK_GRID(grid), temp, 1, 4, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), status_label, 0, 5, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), status, 1, 5, 1, 1);
+
   gtk_box_append(GTK_BOX(hbox), button_oper);
   gtk_box_append(GTK_BOX(hbox), button_connect);
   gtk_box_append(GTK_BOX(hbox), button_config);
   gtk_box_append(GTK_BOX(vbox), grid);
+  gtk_box_append(GTK_BOX(vbox), led_box);
   gtk_box_append(GTK_BOX(vbox), hbox);
+
   gtk_window_set_child(GTK_WINDOW(window), vbox);
+
   prov = gtk_css_provider_new();
   gtk_css_provider_load_from_string(prov, css);
   gtk_style_context_add_provider_for_display(gdk_display_get_default(),
-					     GTK_STYLE_PROVIDER(prov),
-					     GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+                                             GTK_STYLE_PROVIDER(prov),
+                                             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
   g_object_unref(prov);
   gtk_widget_add_css_class(button_oper, "btn-yellow");
+
   g_signal_connect(window, "close-request", G_CALLBACK(on_window_close_request), NULL);
   g_signal_connect(button_oper, "clicked", G_CALLBACK(operate), NULL);
   g_signal_connect(button_config, "clicked", G_CALLBACK(config), NULL);
   g_signal_connect(button_connect, "clicked", G_CALLBACK(doconnect), NULL);
+
   gtk_widget_set_visible(window, TRUE);
   amp_init(GTK_WINDOW(window));
 }
 
 int main(int argc, char *argv[]) {
-
   GtkApplication *app;
   int status_code;
 

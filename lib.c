@@ -327,14 +327,14 @@ int process_data(struct sp_port *port) {
           acom2000.fault_code = 0;
           acom2000.fault_param = 0;
         }
-	if (debug) fprintf(stderr, "Error state = %x.\n", acom2000.error);
+        if (debug) fprintf(stderr, "Error state = %x.\n", acom2000.error);
       }
       break;
     case 'W':
       if (len >= 7 && msg[1] == '1' && msg[6] >= '0' && msg[6] <= '9') {
-	// 2-3 = xx (segment), 4 = a (antenna), 5 = u (DEF/USR), 6 = b (band)
-	acom2000.band = msg[6] - '0';
-	if (debug) fprintf(stderr, "Current band = %x.\n", acom2000.band);
+        // 2-3 = xx (segment), 4 = a (antenna), 5 = u (DEF/USR), 6 = b (band)
+        acom2000.band = msg[6] - '0';
+        if (debug) fprintf(stderr, "Current band = %x.\n", acom2000.band);
       }
       break;
     default:
@@ -345,7 +345,6 @@ int process_data(struct sp_port *port) {
 }
 
 int start_measurement(struct sp_port *port, uint8_t a, uint8_t b) {
-
   uint8_t buf[4] = { 'M', a, b, '\0' };
   acom2000.rcu_active = 0;
   return send_cmd(port, COMPUTER, AMPLIFIER, buf);
