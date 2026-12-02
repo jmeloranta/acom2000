@@ -1,59 +1,3 @@
-name: Build and Release Binaries
-
-on:
-  push:
-    tags:
-      - 'v*' # Triggers automatically on version tags (e.g., v1.0.0)
-  workflow_dispatch: # Allows manual test builds from the Actions tab
-
-permissions:
-  contents: write
-
-jobs:
-  build-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Install GTK4 & build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libserialport-dev
-
-      - name: Compile
-        run: make
-
-      - name: Rename binary
-        run: mv acom2000 acom2000-linux-x86_64
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: acom2000-linux-x86_64
-          path: acom2000-linux-x86_64
-
-  build-macos:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Install GTK4 & dependencies via Homebrew
-        run: brew install gtk4 libserialport pkg-config
-
-      - name: Compile
-        run: make
-
-      - name: Rename binary
-        run: mv acom2000 acom2000-macos-arm64
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: acom2000-macos-arm64
-          path: acom2000-macos-arm64
-
   build-windows:
     runs-on: windows-latest
     defaults:
@@ -66,13 +10,13 @@ jobs:
       - name: Setup MSYS2 & GTK4
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-gtk4
-            mingw-w64-x86_64-libserialport
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libserialport
             make
             zip
 
@@ -84,11 +28,11 @@ jobs:
           mkdir -p dist/acom2000-windows-x86_64
           cp acom2000.exe dist/acom2000-windows-x86_64/
           cp -f acom2000.png dist/acom2000-windows-x86_64/ || true
-          # Bundle required MinGW/GTK4 runtime DLLs
-          ldd acom2000.exe | grep '/mingw64/bin' | awk '{print $3}' | xargs -I '{}' cp -v '{}' dist/acom2000-windows-x86_64/
+          # Bundle required UCRT64/GTK4 runtime DLLs
+          ldd acom2000.exe | grep '/ucrt64/bin' | awk '{print $3}' | xargs -I '{}' cp -v '{}' dist/acom2000-windows-x86_64/
           # Bundle GLib schemas required by GTK4
           mkdir -p dist/acom2000-windows-x86_64/share/glib-2.0/schemas
-          cp -r /mingw64/share/glib-2.0/schemas/* dist/acom2000-windows-x86_64/share/glib-2.0/schemas/
+          cp -r /ucrt64/share/glib-2.0/schemas/* dist/acom2000-windows-x86_64/share/glib-2.0/schemas/
           cd dist && zip -r ../acom2000-windows-x86_64.zip acom2000-windows-x86_64
 
       - name: Upload artifact
@@ -96,20 +40,3 @@ jobs:
         with:
           name: acom2000-windows-x86_64.zip
           path: acom2000-windows-x86_64.zip
-
-  release:
-    needs: [build-linux, build-macos, build-windows]
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Create Release and Attach Binaries
-        uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          generate_release_notes: true
